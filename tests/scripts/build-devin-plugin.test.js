@@ -6,6 +6,7 @@
 
 const assert = require('assert');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const yaml = require('js-yaml');
@@ -68,6 +69,31 @@ const tests = [
     const agents = fs.readdirSync(path.join(repoRoot, 'agents')).filter(file => file.endsWith('.md'));
     for (const name of agents) {
       assert.ok(files.has(`agents/${name}`), `missing agent ${name}`);
+    }
+  }],
+
+  ['Python caches in a skill source are not bundled', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ecc-devin-plugin-'));
+    const write = (rel, content) => {
+      const target = path.join(root, rel);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, content);
+    };
+    try {
+      write('package.json', '{"version":"1.0.0"}');
+      write('AGENTS.md', '# Agents\n');
+      write('.mcp.json', '{}');
+      write('agents/a.md', '---\nname: a\ndescription: d\n---\nbody\n');
+      write('.agents/skills/demo/SKILL.md', 'demo');
+      write('skills/demo/SKILL.md', 'demo');
+      write('skills/demo/scripts/main.py', 'pass\n');
+      write('skills/demo/scripts/stray.pyc', 'bytecode');
+      write('skills/demo/scripts/__pycache__/main.cpython-313.pyc', 'bytecode');
+      write('skills/demo/.pytest_cache/README.md', 'cache');
+      const bundled = [...buildBundle(root).keys()].filter(rel => rel.startsWith('skills/')).sort();
+      assert.deepStrictEqual(bundled, ['skills/demo/SKILL.md', 'skills/demo/scripts/main.py']);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
     }
   }],
 
