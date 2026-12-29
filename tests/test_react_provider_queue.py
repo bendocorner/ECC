@@ -10,6 +10,7 @@ import pytest
 
 from llm.core.types import LLMInput, LLMOutput, Message, Role
 from llm.tools import ReActAgent, ToolExecutor
+from llm.tools.executor import _provider_gates, _ProviderGate
 
 pytestmark = pytest.mark.unit
 _Result = TypeVar("_Result")
@@ -173,13 +174,22 @@ def test_cancellation_after_a_permit_is_granted_releases_it() -> None:
                 calls.append(label)
                 return LLMOutput(content=label)
 
-        agent = ReActAgent(Provider(), ToolExecutor())
+        provider = Provider()
+        agent = ReActAgent(provider, ToolExecutor())
+        # Hold the provider's permit so the run has to queue.
+        gate = _provider_gates[id(provider)] = _ProviderGate(provider)
+        held = gate.enqueue()
         started = asyncio.Event()
         first = asyncio.create_task(_run_started(agent, "cancelled", started))
         try:
-            # Resume at the first suspension: the free permit has been granted,
-            # but wrap_future has not yet resumed the run to submit a worker.
             await started.wait()
+            queued = gate.pending[1]
+            assert not queued.done()
+            # Grant the permit without yielding: the run has not resumed, so it
+            # has not submitted a worker. An already-granted permit cannot be
+            # used here: newer asyncio wraps a finished future without suspending.
+            gate.release(held)
+            assert queued.done()
             assert pool.started == []
             first.cancel()
             with pytest.raises(asyncio.CancelledError):
