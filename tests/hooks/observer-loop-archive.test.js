@@ -65,6 +65,17 @@ function processExists(pid) {
   }
 }
 
+// A killed orphan stays a zombie until PID 1 reaps it, which some containers do slowly.
+function orphanIsRunning(pid) {
+  if (!processExists(pid)) return false;
+  if (process.platform !== 'linux') return true;
+  try {
+    return !/^State:\s+Z/m.test(fs.readFileSync(`/proc/${pid}/status`, 'utf8'));
+  } catch {
+    return processExists(pid);
+  }
+}
+
 const repoRoot = path.resolve(__dirname, '..', '..');
 const observerLoopPath = path.join(
   repoRoot, 'skills', 'continuous-learning-v2', 'agents', 'observer-loop.sh'
@@ -278,7 +289,7 @@ function runAnalyzeOnce(options = {}) {
       projectPhys: fs.realpathSync(projectDir),
       attackFound: fs.existsSync(attackFile),
       claudeStillRunning: processExists(claudePid),
-      claudeChildStillRunning: processExists(claudeChildPid),
+      claudeChildStillRunning: orphanIsRunning(claudeChildPid),
       durationMs,
       liveContent,
       log,

@@ -135,8 +135,10 @@ function listFiles(dir) {
   const files = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) files.push(...listFiles(full));
-    else if (entry.isFile()) files.push(full);
+    if (entry.isDirectory()) {
+      if (['__pycache__', '.pytest_cache'].includes(entry.name)) continue;
+      files.push(...listFiles(full));
+    } else if (entry.isFile() && !/\.(pyc|pyo|pyd)$/i.test(entry.name)) files.push(full);
   }
   return files;
 }
